@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>CRICKAI IMU Control</title>
+  <style>
+    body {
+      font-family: Arial;
+      padding: 20px;
+    }
+    button {
+      margin: 6px;
+      padding: 10px 16px;
+      font-size: 14px;
+    }
+    pre {
+      background: #f3f3f3;
+      padding: 10px;
+      height: 150px;
+      overflow: auto;
+    }
+  </style>
+</head>
+
+<body>
+
+<h2>CRICKAI IMU Control Panel</h2>
+
+<!-- Shot selection -->
+<button onclick="selectShot('pull')">Select Pull</button>
+<button onclick="selectShot('defense')">Select Defense</button>
+<button onclick="selectShot('coverdrive')">Select Cover Drive</button>
+
+<br><br>
+
+<!-- BLE -->
+<button onclick="connectBLE()">Connect BLE</button>
+
+<br><br>
+
+<!-- Swing control -->
+<button onclick="startSwing()">Start Swing</button>
+<button onclick="stopSwing()">Stop Swing</button>
+
+<pre id="output"></pre>
+
+<script>
+let bleDevice;
+let bleChar;
+let selectedShot = null;
+
+const IMU_SERVICE_UUID = "0000180c-0000-1000-8000-00805f9b34fb";
+const IMU_CHAR_UUID    = "00002a56-0000-1000-8000-00805f9b34fb";
+
+const output = document.getElementById("output");
+
+/* ================= SHOT ================= */
+
+function log(msg) {
+  output.textContent += msg + "\n";
+  output.scrollTop = output.scrollHeight;
+}
+
+function selectShot(shot) {
+  selectedShot = shot;
+  log("Shot selected: " + shot);
+
+  fetch("/select_shot", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ shot })
+  })
+  .then(r => r.json())
+  .then(d => log(JSON.stringify(d)))
+  .catch(e => log("Shot error: " + e));
+}
+
+/* ================= BLE ================= */
+
+async function connectBLE() {
+  try {
+    bleDevice = await navigator.bluetooth.requestDevice({
+      filters: [{ name: "CRICKAI_IMU" }],
+      optionalServices: [IMU_SERVICE_UUID]
+    });
+
+    const server = await bleDevice.gatt.connect();
+    const service = await server.getPrimaryService(IMU_SERVICE_UUID);
+    bleChar = await service.getCharacteristic(IMU_CHAR_UUID);
+
+    await bleChar.startNotifications();
+    bleChar.addEventListener(
+      "characteristicvaluechanged",
+      handleIMU
+    );
+
+    log("BLE connected: " + bleDevice.name);
+
+  } catch (err) {
+    log("BLE error: " + err);
+  }
+}
+
+/* ================= IMU ================= */
+
+function handleIMU(event) {
+  const value = new TextDecoder().decode(event.target.value);
+
+  fetch("/imu_data", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ data: value })
+  });
+
+  log(value);
+}
+
+/* ================= SWING ================= */
+
+function startSwing() {
+  fetch("/start_swing", { method: "POST" })
+    .then(r => r.json())
+    .then(d => log(JSON.stringify(d)));
+}
+
+function stopSwing() {
+  fetch("/stop_swing", { method: "POST" })
+    .then(r => r.json())
+    .then(d => log(JSON.stringify(d)));
+}
+</script>
+
+</body>
+</html>
